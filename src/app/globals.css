@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-[#FAFAFA] dark:bg-[#0D0F12] text-slate-900 dark:text-slate-100 antialiased;
+  }
+}

@@ -1,0 +1,296 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum ProjectType {
+  MOD
+  PLUGIN
+  MODPACK
+  RESOURCEPACK
+  SHADER
+}
+
+enum ProjectStatus {
+  DRAFT
+  UNLISTED
+  PUBLIC
+  ARCHIVED
+  REJECTED
+}
+
+enum MemberRole {
+  OWNER
+  MAINTAINER
+  UPLOADER
+}
+
+enum VersionChannel {
+  RELEASE
+  BETA
+  ALPHA
+}
+
+enum DependencyType {
+  REQUIRED
+  OPTIONAL
+  INCOMPATIBLE
+  EMBEDDED
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  username      String    @unique
+  email         String    @unique
+  emailVerified DateTime?
+  passwordHash  String?
+  name          String?
+  image         String?
+  bio           String?
+  role          UserRole  @default(USER)
+  githubUrl     String?
+  discordHandle String?
+  websiteUrl    String?
+  banned        Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  tokens        PersonalAccessToken[]
+  ownedProjects Project[]             @relation("ProjectOwner")
+  memberships   ProjectMember[]
+  follows       ProjectFollow[]
+  notifications Notification[]
+  reports       Report[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model PersonalAccessToken {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  prefix     String
+  scopes     String[]
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Project {
+  id             String        @id @default(cuid())
+  slug           String        @unique
+  title          String
+  summary        String
+  description    String        @db.Text
+  projectType    ProjectType   @default(MOD)
+  status         ProjectStatus @default(DRAFT)
+  featured       Boolean       @default(false)
+  iconUrl        String?
+  license        String        @default("MIT")
+  sourceUrl      String?
+  issuesUrl      String?
+  discordUrl     String?
+  wikiUrl        String?
+  categories     String[]
+  downloads      Int           @default(0)
+  followersCount Int           @default(0)
+  ownerId        String
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  owner          User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members        ProjectMember[]
+  versions       Version[]
+  gallery        GalleryImage[]
+  followers      ProjectFollow[]
+  dependenciesOf VersionDependency[] @relation("DependencyTarget")
+  downloadEvents DownloadEvent[]
+  reports        Report[]
+
+  @@index([projectType, status])
+  @@index([downloads])
+  @@index([updatedAt])
+}
+
+model ProjectMember {
+  id        String     @id @default(cuid())
+  projectId String
+  userId    String
+  role      MemberRole @default(MAINTAINER)
+  accepted  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+}
+
+model Version {
+  id            String         @id @default(cuid())
+  projectId     String
+  versionNumber String
+  name          String
+  changelog     String         @db.Text
+  channel       VersionChannel @default(RELEASE)
+  gameVersions  String[]
+  runtimes      String[]
+  downloads     Int            @default(0)
+  publishedAt   DateTime       @default(now())
+  createdAt     DateTime       @default(now())
+
+  project        Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  files          VersionFile[]
+  dependencies   VersionDependency[]
+  downloadEvents DownloadEvent[]
+
+  @@unique([projectId, versionNumber])
+  @@index([projectId, publishedAt])
+}
+
+model VersionFile {
+  id            String   @id @default(cuid())
+  versionId     String
+  filename      String
+  url           String
+  size          Int
+  sha1          String
+  sha512        String
+  primary       Boolean  @default(false)
+  targetRuntime String?
+  createdAt     DateTime @default(now())
+
+  version Version @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([sha1])
+  @@index([sha512])
+}
+
+model VersionDependency {
+  id             String         @id @default(cuid())
+  versionId      String
+  projectId      String
+  dependencyType DependencyType @default(REQUIRED)
+  versionRange   String?
+
+  version Version @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  project Project @relation("DependencyTarget", fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model GalleryImage {
+  id          String   @id @default(cuid())
+  projectId   String
+  url         String
+  title       String?
+  description String?
+  ordering    Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model ProjectFollow {
+  userId    String
+  projectId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([userId, projectId])
+}
+
+model DownloadEvent {
+  id        String   @id @default(cuid())
+  projectId String
+  versionId String
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  version Version @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  message   String
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  projectId  String
+  reporterId String
+  reason     String
+  details    String       @db.Text
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+
+  project  Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  reporter User    @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+}
